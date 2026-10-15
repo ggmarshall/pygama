@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
+from iminuit import Minuit
 from lgdo import Array, ArrayOfEqualSizedArrays, Table, WaveformTable
 
 from pygama.pargen import pz_correct
@@ -54,6 +55,76 @@ def test_dpz_model_fit():
     assert np.allclose(tau1, tau1_fit, rtol=1e-2)
     assert np.allclose(tau2, tau2_fit, rtol=1e-2)
     assert np.allclose(frac, frac_fit, rtol=1e-2)
+
+
+@pytest.fixture
+def dpz_test_wf():
+    xs = np.arange(0, 8192 - 3200)
+    ys = pz_correct.dpz_model(xs, 1000, 30000, 1100, 0.02)
+    return np.insert(ys, 0, np.zeros(3200))
+
+
+@pytest.fixture
+def minuit_spy(monkeypatch):
+    spy = {"calls": [], "fits": []}
+
+    class SpyMinuit(Minuit):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            spy["fits"].append(self)
+
+        def simplex(self, *args, **kwargs):
+            spy["calls"].append("simplex")
+            return super().simplex(*args, **kwargs)
+
+        def migrad(self, *args, **kwargs):
+            spy["calls"].append("migrad")
+            return super().migrad(*args, **kwargs)
+
+    monkeypatch.setattr(pz_correct, "Minuit", SpyMinuit)
+    return spy
+
+
+def test_dpz_model_fit_defaults(dpz_test_wf, minuit_spy):
+    pz_correct.dpz_model_fit(
+        dpz_test_wf, percent_tau1_fit=0.1, percent_tau2_fit=0.2, idx_shift=2, plot=0
+    )
+
+    (m,) = minuit_spy["fits"]
+    assert minuit_spy["calls"] == ["migrad"]
+    assert m.limits[1] == (0, np.inf)
+    assert m.limits[2] == (0, np.inf)
+
+
+def test_dpz_model_fit_simplex(dpz_test_wf, minuit_spy):
+    tau1_fit, tau2_fit, frac_fit, _ = pz_correct.dpz_model_fit(
+        dpz_test_wf,
+        percent_tau1_fit=0.1,
+        percent_tau2_fit=0.2,
+        idx_shift=2,
+        plot=0,
+        simplex=True,
+    )
+
+    assert minuit_spy["calls"] == ["simplex", "migrad"]
+    assert np.allclose(tau1_fit, 30000, rtol=1e-2)
+    assert np.allclose(tau2_fit, 1100, rtol=1e-2)
+    assert np.allclose(frac_fit, 0.02, rtol=1e-2)
+
+
+def test_dpz_model_fit_tau_lim(dpz_test_wf):
+    tau_lim = 20000
+    tau1_fit, tau2_fit, _, _ = pz_correct.dpz_model_fit(
+        dpz_test_wf,
+        percent_tau1_fit=0.1,
+        percent_tau2_fit=0.2,
+        idx_shift=2,
+        plot=0,
+        tau_lim=tau_lim,
+    )
+
+    assert tau1_fit == pytest.approx(tau_lim)
+    assert tau2_fit < tau_lim
 
 
 @pytest.mark.filterwarnings("ignore::RuntimeWarning")

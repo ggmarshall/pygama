@@ -157,6 +157,8 @@ def dpz_model_fit(
     percent_tau2_fit: float,
     idx_shift: int,
     plot: int,
+    simplex: bool = False,
+    tau_lim: float | None = None,
 ) -> tuple[float, float, float, dict]:
     """
     Parameters
@@ -171,15 +173,19 @@ def dpz_model_fit(
         The number of indices off the maximum of the waveform to start the fit of the tail. Usually ~100 samples works fine.
     plot
         An integer, that if greater than 1 plots and shows the fit results, if greater than 0 saves the plots to a dictionary
+    simplex
+        If True, run the Minuit simplex search before MIGRAD. This helps when the start values from :func:`linear_dpz_fit` are far from the minimum.
+    tau_lim
+        Upper limit on both time constants, in samples. If None, they have no upper limit.
 
     Returns
     -------
     tau1
-        A guess of the shorter double pole zero time constant
+        The longer fitted time constant, in samples
     tau2
-        A guess of the longer double pole zero time constant
-    frac2
-        A guess of the fraction in the double pole zero of the longer time constant
+        The shorter fitted time constant, in samples
+    frac
+        The fitted fraction of the shorter time constant ``tau2``
     out_plot_dict
         A dictionary containing the output plots if requested
 
@@ -223,10 +229,13 @@ def dpz_model_fit(
     )
     m.errordef = Minuit.LEAST_SQUARES
     m.limits[0] = (0, None)
-    m.limits[1] = (0, None)
-    m.limits[2] = (0, None)
+    m.limits[1] = (0, tau_lim)
+    m.limits[2] = (0, tau_lim)
     m.limits[3] = (0, 1)  # the fraction MUST be between 0 and 1
-    m.migrad()
+    if simplex:
+        m.simplex().migrad()
+    else:
+        m.migrad()
 
     if plot > 0:
         fig = plt.figure(figsize=(12, 8))
